@@ -1,0 +1,26 @@
+%% Deletion initiated from the authoring-tool UI (user-driven, immediate).
+%% The tool proxies to the Catalogue with the user token; Catalogue is the authority.
+sequenceDiagram
+    actor U as User (Browser)
+    participant SPA as Tool SPA
+    participant API as Tool Backend
+    participant CAT as Catalogue
+    participant FS as Tool storage
+
+    U->>SPA: delete project (confirm)
+    SPA->>API: DELETE /api/v1/projects/{id} + Bearer {user token}
+    API->>CAT: GET /api/v1/projects/{id} (access check + ensure exists) + Bearer {user token}
+    CAT-->>API: 200 (authorized)
+    API->>CAT: DELETE /api/v1/projects/{id} + Bearer {user token}
+    alt caller is manager-of-org
+        CAT-->>API: 204 (Catalogue soft-deletes the project)
+        API->>API: soft-delete local companion row
+        API->>FS: schedule storage cleanup for the project's assets
+        API-->>SPA: 204
+        SPA-->>U: removed from the list
+    else not a manager (e.g. curator)
+        CAT-->>API: 403
+        API-->>SPA: 403 (surface cleanly — deletion is manager-only)
+    end
+
+    note over API,CAT: Editing the project NAME uses the same proxy (PUT /projects/{id}, manager-only).<br/>Tool-local fields (description, editor state) are updated locally only.

@@ -1,0 +1,29 @@
+%% Overview: the two JWT types on the platform and where each flows.
+%% User token  = Authorization Code + PKCE, obtained by the SPA, forwarded by the backend.
+%% Service token = client-credentials, obtained by the backend for user-less (reconcile) calls.
+sequenceDiagram
+    actor U as User (Browser)
+    participant SPA as Tool SPA ({tool}-web, public/PKCE)
+    participant IdP as Keycloak (realm uniche)
+    participant API as Tool Backend (resource server)
+    participant CAT as Catalogue (authority)
+
+    rect rgb(235,245,255)
+    note over U,CAT: USER-DRIVEN — the user's token is forwarded end to end
+    U->>SPA: use the app
+    SPA->>IdP: Authorization Code + PKCE (S256)
+    IdP-->>SPA: user access token (aud: uniche-platform), kept in memory
+    SPA->>API: request + Authorization: Bearer {user token}
+    API->>IdP: fetch JWKS (cached) to validate signature/iss/exp/aud
+    API->>CAT: call + Authorization: Bearer {same user token}
+    CAT-->>API: authorized per platform rule (admin / manager-of-org / curator)
+    API-->>SPA: result
+    end
+
+    rect rgb(245,238,255)
+    note over API,CAT: SERVICE-DRIVEN (Phase 2) — no user present (reconcile sweep)
+    API->>IdP: client-credentials grant ({tool}-svc confidential client)
+    IdP-->>API: service access token (preferred_username: service-account-{tool}-svc)
+    API->>CAT: GET /tools/{slug}/projects + Bearer {service token}
+    CAT-->>API: this tool's projects (service-account scoped to its tool)
+    end

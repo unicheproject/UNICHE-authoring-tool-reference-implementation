@@ -1,0 +1,29 @@
+%% Phase 2: periodic reconcile sweep for deletions/archival made ELSEWHERE
+%% (Portal, another tool, admin). The Catalogue never calls tools, so the tool pulls.
+%% Uses the SERVICE-ACCOUNT token (no user present). Purpose: storage GC.
+%% Correctness is already guaranteed lazily (a 404 on next open soft-deletes the row).
+sequenceDiagram
+    participant CRON as Tool scheduler (~every 5 min)
+    participant API as Tool Backend (reconcile job)
+    participant IdP as Keycloak (realm uniche)
+    participant CAT as Catalogue
+    participant DB as Tool DB (companion rows)
+    participant FS as Tool storage
+
+    CRON->>API: tick
+    API->>IdP: client-credentials grant ({tool}-svc)
+    IdP-->>API: service token (cached until near expiry)
+
+    API->>CAT: GET /api/v1/tools/{slug}/projects?status= + Bearer {service token}
+    note over CAT: authorize: platform-admin OR token's service-account == authoring_tools.service_account_subject for {slug}
+    CAT-->>API: live set of this tool's projects (id, status, ...)
+
+    API->>DB: load local companion rows for this tool
+    loop each local row absent or ARCHIVED in the Catalogue
+        API->>DB: soft-delete companion row
+        API->>FS: delete the project's stored assets (GC)
+    end
+    note over API,DB: (optional) upsert rows for Catalogue projects not yet local — warms an own-DB picker
+
+    %% Alternative when no tool-scoped list endpoint exists: point-check known ids
+    note over API,CAT: Alt: for each known local id, GET /projects/{id}/access?subject={svc or owner}<br/>-> {allowed:false}/404 means gone -> soft-delete + GC

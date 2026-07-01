@@ -1,0 +1,31 @@
+%% SPA authentication: silent SSO check, PKCE login, in-memory tokens, refresh, 401 re-login.
+sequenceDiagram
+    actor U as User (Browser)
+    participant SPA as Tool SPA ({tool}-web)
+    participant IdP as Keycloak (realm uniche)
+    participant API as Tool Backend
+
+    note over SPA: bootstrap BEFORE mount (keycloak-js init, onLoad=check-sso)
+    SPA->>IdP: silent check-sso (hidden iframe)
+    alt no existing session
+        IdP-->>SPA: not authenticated
+        SPA-->>U: show "Sign in" gate
+        U->>SPA: click Sign in
+        SPA->>IdP: redirect: Authorization Code + PKCE (S256), redirect_uri={current path}
+        U->>IdP: authenticate
+        IdP-->>SPA: redirect back with ?code=...
+        SPA->>IdP: exchange code (+ PKCE verifier) for tokens
+        IdP-->>SPA: access + refresh token (aud: uniche-platform)
+        note over SPA: tokens in memory only — strip OIDC params from the URL, keeping the project query param
+    else session exists
+        IdP-->>SPA: authenticated (tokens in memory)
+    end
+
+    SPA->>SPA: updateToken(30s) before each call (silent refresh)
+    SPA->>API: GET /api/v1/... + Authorization: Bearer {token}
+    alt token expired/invalid
+        API-->>SPA: 401
+        SPA->>IdP: login(redirect=current path) — re-acquire and retry
+    else ok
+        API-->>SPA: 200 result
+    end

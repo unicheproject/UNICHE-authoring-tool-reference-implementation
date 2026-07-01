@@ -1,0 +1,25 @@
+%% Opening a project (e.g. portal deep-link ?project={uuid}):
+%% one GET /projects/{id} with the USER token = access check + lazy-JIT provisioning.
+%% A 404 means no-access-or-deleted -> soft-delete any stale local row (lazy delete).
+sequenceDiagram
+    actor U as User (Browser)
+    participant SPA as Tool SPA
+    participant API as Tool Backend
+    participant CAT as Catalogue
+
+    U->>SPA: open ?project={catalogueUuid}
+    SPA->>API: GET /api/v1/projects/{id} (or any project-scoped route) + Bearer {user token}
+    API->>API: validate token (JWKS, iss, exp, aud)
+    API->>CAT: GET /api/v1/projects/{id} + Bearer {same user token}
+
+    alt 200 — authorized
+        CAT-->>API: {id, orgId, name, slug, status, tool, ...}
+        API->>API: upsert companion row (id = Catalogue UUID, org_id, name) [idempotent]
+        API-->>SPA: project (+ load assets/jobs)
+        SPA-->>U: workspace opens
+    else 404 — no access OR deleted
+        CAT-->>API: 404
+        API->>API: soft-delete stale local companion row (+ schedule storage GC)
+        API-->>SPA: 404
+        SPA-->>U: "project not found"
+    end

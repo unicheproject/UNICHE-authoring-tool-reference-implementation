@@ -1,0 +1,29 @@
+%% Create a project from the tool UI (create-up). Manager-of-org only.
+%% Org picker is sourced from managedOrganisations; names from GET /organisations.
+sequenceDiagram
+    actor U as User (Browser)
+    participant SPA as Tool SPA
+    participant API as Tool Backend
+    participant CAT as Catalogue
+
+    note over SPA: build the org picker
+    SPA->>CAT: GET /api/v1/me/authorization + Bearer {user token}
+    CAT-->>SPA: { managedOrganisations[], projectMemberships[], ... }
+    SPA->>CAT: GET /api/v1/organisations + Bearer {user token}
+    CAT-->>SPA: org names (resolve managedOrganisations ids -> names)
+    alt manages 0 orgs (curator)
+        SPA-->>U: hide "New project" (create in the Portal instead)
+    else manages >= 1 org
+        U->>SPA: name (+ auto-slug, editable), pick organisation, tool-local fields
+        SPA->>API: POST /api/v1/projects { name, slug, org_id, description? } + Bearer {user token}
+        API->>CAT: POST /api/v1/organisations/{orgId}/projects { name, slug, toolSlug } + Bearer {user token}
+        alt caller is manager-of-org
+            CAT-->>API: 201 { id (canonical UUID), orgId, name, slug, tool, ... }
+            API->>API: upsert companion row keyed by returned UUID (+ store local description)
+            API-->>SPA: project
+            SPA-->>U: open the new project
+        else not a manager
+            CAT-->>API: 403
+            API-->>SPA: 403 (surface cleanly)
+        end
+    end

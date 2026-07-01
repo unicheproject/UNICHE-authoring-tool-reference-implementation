@@ -1,0 +1,23 @@
+%% Project picker — built LIVE from the user's token over existing Catalogue endpoints.
+%% Complete + near-real-time + tool-scoped, with NO service account.
+sequenceDiagram
+    actor U as User (Browser)
+    participant SPA as Tool SPA
+    participant API as Tool Backend
+    participant CAT as Catalogue
+
+    U->>SPA: open project list
+    SPA->>API: GET /api/v1/projects + Bearer {user token}
+
+    API->>CAT: GET /api/v1/me/authorization + Bearer {user token}
+    CAT-->>API: { managedOrganisations[], projectMemberships[{projectId, orgId}] }
+    note over API: candidate orgs = managedOrganisations ∪ {orgId of each membership}
+
+    loop for each candidate org
+        API->>CAT: GET /api/v1/organisations/{orgId}/projects + Bearer {user token}
+        CAT-->>API: projects visible to the user (each carries `tool`)
+    end
+    note over API: keep projects where tool.slug == {this tool}, dedupe,<br/>merge tool-local fields (e.g. description) from companion rows
+
+    API-->>SPA: [ { id, orgId, name, slug, status, description? } ]
+    SPA-->>U: render picker (only this tool's accessible projects)
